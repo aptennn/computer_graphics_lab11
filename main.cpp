@@ -3,6 +3,7 @@
 
 #include "fan.h"
 #include "quadrilateral.h"
+#include "pentagon.h"
 #include "shader_program.h"
 
 #include <array>
@@ -13,6 +14,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <optional>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -21,9 +23,33 @@
 namespace {
 enum class FillMode { Constant, Uniform, Gradient };
 
+//Лилия
+enum class Shape { Quadrilateral, Fan, Pentagon };
+
+const char *shapeTitle(Shape shape)
+{
+    switch (shape) {
+    case Shape::Quadrilateral: return "Quadrilateral";
+    case Shape::Fan:           return "Fan";
+    case Shape::Pentagon:      return "Pentagon";
+    }
+    return "?";
+}
+
 constexpr std::array<const char*, 3> modeNames = {
     "constant shader color", "uniform color", "vertex color gradient"
 };
+
+//Лилия
+Figure makeShape(Shape shape)
+{
+    switch (shape) {
+    case Shape::Quadrilateral: return makeQuadrilateral();
+    case Shape::Fan:           return makeFan();
+    case Shape::Pentagon:      return makePentagon();
+    }
+    return makeQuadrilateral();
+}
 
 std::filesystem::path shaderDirectory(const char* executable) {
 #ifdef _WIN32
@@ -113,15 +139,19 @@ bool closeColor(const Pixel& pixel, const Pixel& expected) {
 }
 
 // FbGod, created: 14.12.2026
-void checkFrame(FillMode mode, sf::Vector2u size, bool showFan) {
+void checkFrame(FillMode mode, sf::Vector2u size, Shape shape) {
     const int width = static_cast<int>(size.x);
     const int height = static_cast<int>(size.y);
     Pixel left, right;
-    if (showFan) {
+    if (shape == Shape::Fan) {
         // Центры крайних треугольников лежат в точках (-0.54, -0.08) и (0.54, -0.08).
         // Переводим из диапазона [-1, 1] в доли окна: например, (-0.54 + 1) / 2 = 0.23.
         left = readPixel(width * 23 / 100, height * 46 / 100);
         right = readPixel(width * 77 / 100, height * 46 / 100);
+    } else if (shape == Shape::Pentagon) {
+        // Центры треугольников (0,4,5) и (0,1,2) веера.
+        left  = readPixel(width * 30 / 100, height * 52 / 100);
+        right = readPixel(width * 63 / 100, height * 28 / 100);
     } else {
         left = readPixel(width * 3 / 10, height * 3 / 10);
         right = readPixel(width * 7 / 10, height * 7 / 10);
@@ -136,7 +166,7 @@ void checkFrame(FillMode mode, sf::Vector2u size, bool showFan) {
         if (!closeColor(left, expected) || !closeColor(right, expected)) {
             throw std::runtime_error("Uniform-color framebuffer check failed");
         }
-    } else if (showFan) {
+    } else if (shape == Shape::Fan) {
         // FbGod, created: 14.12.2026
         // В центре треугольника смешиваются поровну цвета трёх вершин.
         // Справа это белый, красный и оранжевый. Средний цвет RGB = (1, 0.5, 1/3).
@@ -144,6 +174,11 @@ void checkFrame(FillMode mode, sf::Vector2u size, bool showFan) {
             !closeColor(right, Pixel{255, 128, 85, 255})) {
             throw std::runtime_error("Fan gradient check failed");
         }
+    } else if (shape == Shape::Pentagon) {
+        if (!closeColor(left,  Pixel{85, 204, 170, 255})
+            || !closeColor(right, Pixel{255, 128, 85, 255})) {
+            throw std::runtime_error("Pentagon gradient check failed");
+    }
     } else {
         // Для выбранных цветов и геометрии проверяем именно интерполированные значения.
         const float span = 0.65f;
@@ -175,19 +210,22 @@ int main(int argc, char* argv[]) {
     try {
         // FbGod, created: 14.12.2026
         // С --fan показываем веер. К любой фигуре можно добавить --check для проверки цветов.
-        bool showFan = false;
+        //Лилия: +выбор между фигурами
+        Shape shape = Shape::Quadrilateral;
         bool checkOnly = false;
         for (int i = 1; i < argc; ++i) {
-            const std::string_view argument = argv[i];
-            if (argument == "--fan") {
-                showFan = true;
+             const std::string_view argument = argv[i];
+             if (argument == "--fan") {
+                shape = Shape::Fan;
+            } else if (argument == "--pentagon") {
+                shape = Shape::Pentagon;
             } else if (argument == "--check") {
                 checkOnly = true;
             } else {
-                std::cerr << "Usage: lab11_graphics [--fan] [--check]\n";
+                std::cerr << "Usage: lab11_graphics [--fan|--pentagon] [--check]\n";
                 return 1;
             }
-        }
+}
 
         sf::ContextSettings settings;
 #ifdef LAB11_LEGACY_GL
@@ -199,7 +237,7 @@ int main(int argc, char* argv[]) {
 #endif
         settings.attributeFlags = sf::ContextSettings::Default; // compatibility, без VAO
         // FbGod, created: 14.12.2026
-        const std::string title = showFan ? "Lab 11 - Fan" : "Lab 11 - Quadrilateral";
+        std::string title = std::string("Lab 11 - ") + shapeTitle(shape);
         sf::Window window(sf::VideoMode({600, 600}), title,
                           sf::Style::Default, sf::State::Windowed, settings);
         if (!window.setActive(true)) throw std::runtime_error("Cannot activate OpenGL context");
@@ -238,7 +276,8 @@ int main(int argc, char* argv[]) {
         if (fillColor == -1) throw std::runtime_error("Uniform fillColor not found");
         // FbGod, created: 14.12.2026
         // Один раз загружаем вершины выбранной фигуры. При смене заливки они остаются в VBO.
-        const FigureBuffer figure(showFan ? makeFan() : makeQuadrilateral());
+        std::optional<FigureBuffer> figure;
+        figure.emplace(makeShape(shape));
 
         glClearColor(0.08f, 0.10f, 0.14f, 1.f);
         resizeViewport(window.getSize());
@@ -254,7 +293,7 @@ int main(int argc, char* argv[]) {
                 glUniform4f(fillColor, 0.15f, 0.65f, 0.9f, 1.f);
             }
             // В режиме градиента draw включает атрибут 1. OpenGL смешивает цвета внутри треугольника.
-            figure.draw(mode);
+            figure->draw(mode);
             glUseProgram(0);
             checkOpenGL();
         };
@@ -262,7 +301,7 @@ int main(int argc, char* argv[]) {
         if (checkOnly) {
             for (const FillMode mode : {FillMode::Constant, FillMode::Uniform, FillMode::Gradient}) {
                 drawFrame(mode);
-                checkFrame(mode, window.getSize(), showFan);
+                checkFrame(mode, window.getSize(), shape);
             }
             return 0;
         }
@@ -282,10 +321,23 @@ int main(int argc, char* argv[]) {
                     case sf::Keyboard::Key::Num1: mode = FillMode::Constant; break;
                     case sf::Keyboard::Key::Num2: mode = FillMode::Uniform; break;
                     case sf::Keyboard::Key::Num3: mode = FillMode::Gradient; break;
+                    case sf::Keyboard::Key::Num4:
+                        shape = Shape::Quadrilateral;
+                        figure.emplace(makeShape(shape));
+                        break;
+                    case sf::Keyboard::Key::Num5:
+                        shape = Shape::Fan;
+                        figure.emplace(makeShape(shape));
+                        break;
+                    case sf::Keyboard::Key::Num6:
+                        shape = Shape::Pentagon;
+                        figure.emplace(makeShape(shape));
+                        break;
                     default: break;
                     }
-                    window.setTitle(title + " | " +
-                                    modeNames[static_cast<std::size_t>(mode)] + " | 1 / 2 / 3");
+                    window.setTitle(std::string("Lab 11 - ") + shapeTitle(shape) + " | "
+                                    + modeNames[static_cast<std::size_t>(mode)]
+                                    + " | 1/2/3 mode, 4/5/6 shape");
                 }
             }
             if (!running) break;

@@ -43,6 +43,7 @@ add_executable(lab11_graphics
     # FbGod, created: 14.12.2026
     fan.cpp
     shader_program.cpp
+    pentagon.cpp
 )
 target_link_libraries(lab11_graphics PRIVATE SFML::Window SFML::System OpenGL::GL GLEW::GLEW)
 if(LAB11_LEGACY_GL)
