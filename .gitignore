@@ -1,0 +1,9 @@
+.deps/
+vcpkg_installed/
+cmake-build-*/
+build/
+tmp/
+.idea/
+CMakeUserPresets.json
+.DS_Store
+

@@ -1,0 +1,10 @@
+{
+  "name": "lab11-graphics",
+  "version-string": "1.0.0",
+  "builtin-baseline": "0170365f2ac2048e9ef5ab5faffa4064d803867d",
+  "dependencies": [
+    { "name": "sfml", "default-features": false, "features": ["window"] },
+    "opengl",
+    "glew"
+  ]
+}
