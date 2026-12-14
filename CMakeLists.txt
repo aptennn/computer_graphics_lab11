@@ -26,6 +26,13 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# FbGod, created: 14.12.2026
+# Если на Mac библиотеки собраны локально, CLion найдёт их и без Homebrew.
+if(APPLE AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.deps/local/lib/libsfml-window-s.a")
+    list(PREPEND CMAKE_PREFIX_PATH "${CMAKE_CURRENT_SOURCE_DIR}/.deps/local")
+    set(SFML_STATIC_LIBRARIES ON)
+endif()
+
 find_package(SFML 3 CONFIG REQUIRED COMPONENTS Window System)
 find_package(OpenGL REQUIRED)
 find_package(GLEW REQUIRED)
@@ -33,6 +40,8 @@ find_package(GLEW REQUIRED)
 add_executable(lab11_graphics
     main.cpp
     quadrilateral.cpp
+    # FbGod, created: 14.12.2026
+    fan.cpp
     shader_program.cpp
 )
 target_link_libraries(lab11_graphics PRIVATE SFML::Window SFML::System OpenGL::GL GLEW::GLEW)

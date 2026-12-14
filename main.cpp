@@ -1,6 +1,7 @@
 #include <GL/glew.h> // GLEW должен подключаться раньше заголовков OpenGL/SFML.
 #include <SFML/Window.hpp>
 
+#include "fan.h"
 #include "quadrilateral.h"
 #include "shader_program.h"
 
@@ -39,7 +40,7 @@ std::filesystem::path shaderDirectory(const char* executable) {
 #endif
 }
 
-// Егор: загрузка вершин в VBO и отрисовка четырёхугольника без VAO.
+// Егор: загрузка вершин в VBO и отрисовка фигуры без VAO.
 class FigureBuffer {
 public:
     explicit FigureBuffer(const Figure& figure)
@@ -67,6 +68,8 @@ public:
                                   reinterpret_cast<const void*>(offsetof(Vertex, r)));
         }
 
+        // FbGod, created: 14.12.2026
+        // У веера здесь GL_TRIANGLE_FAN, 0 и 8. Передаём число вершин, а треугольников будет 6.
         glDrawArrays(primitive_, 0, count_);
 
         if (mode == FillMode::Gradient) glDisableVertexAttribArray(1);
@@ -109,11 +112,20 @@ bool closeColor(const Pixel& pixel, const Pixel& expected) {
     return true;
 }
 
-void checkFrame(FillMode mode, sf::Vector2u size) {
+// FbGod, created: 14.12.2026
+void checkFrame(FillMode mode, sf::Vector2u size, bool showFan) {
     const int width = static_cast<int>(size.x);
     const int height = static_cast<int>(size.y);
-    const Pixel left = readPixel(width * 3 / 10, height * 3 / 10);
-    const Pixel right = readPixel(width * 7 / 10, height * 7 / 10);
+    Pixel left, right;
+    if (showFan) {
+        // Центры крайних треугольников лежат в точках (-0.54, -0.08) и (0.54, -0.08).
+        // Переводим из диапазона [-1, 1] в доли окна: например, (-0.54 + 1) / 2 = 0.23.
+        left = readPixel(width * 23 / 100, height * 46 / 100);
+        right = readPixel(width * 77 / 100, height * 46 / 100);
+    } else {
+        left = readPixel(width * 3 / 10, height * 3 / 10);
+        right = readPixel(width * 7 / 10, height * 7 / 10);
+    }
     if (mode == FillMode::Constant) {
         const Pixel expected{230, 64, 38, 255};
         if (!closeColor(left, expected) || !closeColor(right, expected)) {
@@ -123,6 +135,14 @@ void checkFrame(FillMode mode, sf::Vector2u size) {
         const Pixel expected{38, 166, 230, 255};
         if (!closeColor(left, expected) || !closeColor(right, expected)) {
             throw std::runtime_error("Uniform-color framebuffer check failed");
+        }
+    } else if (showFan) {
+        // FbGod, created: 14.12.2026
+        // В центре треугольника смешиваются поровну цвета трёх вершин.
+        // Справа это белый, красный и оранжевый. Средний цвет RGB = (1, 0.5, 1/3).
+        if (!closeColor(left, Pixel{128, 85, 255, 255}) ||
+            !closeColor(right, Pixel{255, 128, 85, 255})) {
+            throw std::runtime_error("Fan gradient check failed");
         }
     } else {
         // Для выбранных цветов и геометрии проверяем именно интерполированные значения.
@@ -153,10 +173,20 @@ void checkFrame(FillMode mode, sf::Vector2u size) {
 // Егор: создание окна SFML и контекста OpenGL.
 int main(int argc, char* argv[]) {
     try {
-        const bool checkOnly = argc == 2 && std::string_view(argv[1]) == "--check";
-        if (argc > 1 && !checkOnly) {
-            std::cerr << "Usage: lab11_graphics [--check]\n";
-            return 1;
+        // FbGod, created: 14.12.2026
+        // С --fan показываем веер. К любой фигуре можно добавить --check для проверки цветов.
+        bool showFan = false;
+        bool checkOnly = false;
+        for (int i = 1; i < argc; ++i) {
+            const std::string_view argument = argv[i];
+            if (argument == "--fan") {
+                showFan = true;
+            } else if (argument == "--check") {
+                checkOnly = true;
+            } else {
+                std::cerr << "Usage: lab11_graphics [--fan] [--check]\n";
+                return 1;
+            }
         }
 
         sf::ContextSettings settings;
@@ -168,7 +198,9 @@ int main(int argc, char* argv[]) {
         settings.minorVersion = 3;
 #endif
         settings.attributeFlags = sf::ContextSettings::Default; // compatibility, без VAO
-        sf::Window window(sf::VideoMode({600, 600}), "Lab 11 - Quadrilateral",
+        // FbGod, created: 14.12.2026
+        const std::string title = showFan ? "Lab 11 - Fan" : "Lab 11 - Quadrilateral";
+        sf::Window window(sf::VideoMode({600, 600}), title,
                           sf::Style::Default, sf::State::Windowed, settings);
         if (!window.setActive(true)) throw std::runtime_error("Cannot activate OpenGL context");
 
@@ -204,12 +236,16 @@ int main(int argc, char* argv[]) {
         const std::array<const ShaderProgram*, 3> programs{&constant, &uniform, &gradient};
         const GLint fillColor = glGetUniformLocation(uniform.id(), "fillColor");
         if (fillColor == -1) throw std::runtime_error("Uniform fillColor not found");
-        const FigureBuffer quadrilateral(makeQuadrilateral());
+        // FbGod, created: 14.12.2026
+        // Один раз загружаем вершины выбранной фигуры. При смене заливки они остаются в VBO.
+        const FigureBuffer figure(showFan ? makeFan() : makeQuadrilateral());
 
         glClearColor(0.08f, 0.10f, 0.14f, 1.f);
         resizeViewport(window.getSize());
         window.setVerticalSyncEnabled(!checkOnly);
 
+        // FbGod, created: 14.12.2026
+        // 1 — цвет записан в constant.frag, 2 — передаём его из C++, 3 — берём цвета вершин.
         const auto drawFrame = [&](FillMode mode) {
             glClear(GL_COLOR_BUFFER_BIT);
             programs[static_cast<std::size_t>(mode)]->use();
@@ -217,7 +253,8 @@ int main(int argc, char* argv[]) {
                 // glUniform вызывается после glUseProgram соответствующей программы.
                 glUniform4f(fillColor, 0.15f, 0.65f, 0.9f, 1.f);
             }
-            quadrilateral.draw(mode);
+            // В режиме градиента draw включает атрибут 1. OpenGL смешивает цвета внутри треугольника.
+            figure.draw(mode);
             glUseProgram(0);
             checkOpenGL();
         };
@@ -225,14 +262,14 @@ int main(int argc, char* argv[]) {
         if (checkOnly) {
             for (const FillMode mode : {FillMode::Constant, FillMode::Uniform, FillMode::Gradient}) {
                 drawFrame(mode);
-                checkFrame(mode, window.getSize());
+                checkFrame(mode, window.getSize(), showFan);
             }
             return 0;
         }
 
         FillMode mode = FillMode::Constant;
         bool running = true;
-        window.setTitle("Lab 11 - Quadrilateral | 1: constant | 2: uniform | 3: gradient");
+        window.setTitle(title + " | 1: constant | 2: uniform | 3: gradient");
         while (running) {
             while (const auto event = window.pollEvent()) {
                 if (event->is<sf::Event::Closed>()) running = false;
@@ -247,7 +284,7 @@ int main(int argc, char* argv[]) {
                     case sf::Keyboard::Key::Num3: mode = FillMode::Gradient; break;
                     default: break;
                     }
-                    window.setTitle(std::string("Lab 11 - Quadrilateral | ") +
+                    window.setTitle(title + " | " +
                                     modeNames[static_cast<std::size_t>(mode)] + " | 1 / 2 / 3");
                 }
             }

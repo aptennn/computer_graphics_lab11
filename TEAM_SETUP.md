@@ -68,9 +68,12 @@ cmake --build build
 `LAB11_LEGACY_GL`: OpenGL 2.1 и GLSL 1.20 (`attribute`/`varying`).
 VBO, uniform, интерполяция цветов и `glDrawArrays` сохраняются; VAO и `glBegin/glEnd`
 не используются. Пояснение профилей: [документация SFML](https://www.sfml-dev.org/documentation/3.1.0/structsf_1_1ContextSettings.html).
-Вариант с GLSL 1.20 проверяется на Windows; запуск на реальном Mac ещё нужно подтвердить.
+На Mac с Apple M1 проверены все три режима для четырёхугольника и веера.
 
 ## Управление и проверка
+
+Без аргументов откроется четырёхугольник. Для веера укажите `--fan`
+в **Run Configuration → Program arguments**.
 
 - `1` — цвет константой в шейдере.
 - `2` — цвет через uniform из C++.
@@ -78,7 +81,8 @@ VBO, uniform, интерполяция цветов и `glDrawArrays` сохра
 - `Esc` — выход.
 
 Для проверки добавьте `--check` в **Run Configuration → Program arguments**:
-ожидаются три строки `PASS`. Затем уберите аргумент для обычного запуска.
+ожидаются три строки `PASS`. Для веера вместе укажите `--fan --check`.
+Для обычного запуска уберите только `--check`.
 
 ## Что хранить в Git
 
